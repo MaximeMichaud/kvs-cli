@@ -68,6 +68,50 @@ class UserPurgeCommandTest extends TestCase
         self::assertSame('original', file_get_contents($file));
     }
 
+    public function testConfirmedReportRequiresAFilterAndMatchingUsers(): void
+    {
+        $db = $this->createContentDatabase();
+        $command = $this->createContentCommand($db);
+        $tester = new CommandTester($command);
+        $file = $this->kvsPath . '/report.txt';
+        $options = ['--confirm' => true, '--yes' => true, '--report' => $file];
+
+        self::assertSame(1, $tester->execute($options));
+        self::assertStringContainsString('At least one filter is required', $tester->getDisplay());
+        self::assertFileDoesNotExist($file);
+
+        $db->exec('UPDATE ' . TestHelper::table('users') . ' SET is_removal_requested = 0');
+        self::assertSame(0, $tester->execute($options + ['--removal-requested' => true]));
+        self::assertStringContainsString('No users match', $tester->getDisplay());
+        self::assertFileDoesNotExist($file);
+        self::assertSame(0, $command->cleanupCalls);
+    }
+
+    public function testReportRecordsPartialCleanupInsteadOfClaimingSuccess(): void
+    {
+        $db = $this->createContentDatabase();
+        $users = TestHelper::table('users');
+        $db->exec("CREATE TRIGGER keep_account BEFORE DELETE ON $users
+            WHEN OLD.user_id = 4 BEGIN SELECT RAISE(IGNORE); END");
+        $tester = new CommandTester($this->createContentCommand($db));
+        $file = $this->kvsPath . '/report.txt';
+
+        $status = $tester->execute([
+            '--removal-requested' => true,
+            '--confirm' => true,
+            '--yes' => true,
+            '--report' => $file,
+        ], ['verbosity' => OutputInterface::VERBOSITY_VERBOSE]);
+
+        self::assertSame(1, $status, $tester->getDisplay());
+        self::assertSame([4], $db->query("SELECT user_id FROM $users")->fetchAll(PDO::FETCH_COLUMN));
+        $report = file_get_contents($file);
+        self::assertStringContainsString('content-owner', $report);
+        self::assertStringContainsString('empty-account', $report);
+        self::assertStringContainsString('Error: KVS did not delete 1 selected user.', $report);
+        self::assertStringNotContainsString('Successfully deleted', $report);
+    }
+
     #[DataProvider('contentProvider')]
     public function testNoContentExcludesActualContentDespiteZeroCounters(string $table, int $status, int $privacy = 0): void
     {
@@ -301,7 +345,7 @@ PHP);
             }
         };
 
-        foreach (['inactive-days', 'min-age'] as $option) {
+        foreach (['inactive-days', 'min-age', 'limit'] as $option) {
             foreach (['abc', '1.5', '0', '-1'] as $value) {
                 $tester = new CommandTester($command);
                 $tester->execute([
