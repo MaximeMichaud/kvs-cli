@@ -384,8 +384,9 @@ PHP;
             $reader . "\nrequire " . var_export(dirname(__DIR__) . '/bin/kvs', true) . ";\n}\n"
         );
         $path = $toolsDir . PATH_SEPARATOR . (getenv('PATH') !== false ? getenv('PATH') : '');
+        // Measure the CLI's streaming memory without charging the child for PHPUnit's coverage driver.
         $command = sprintf(
-            'PATH=%s %s -d memory_limit=16M %s --path=%s system:backup --create --type=db --output=%s --no-ansi 2>&1',
+            'XDEBUG_MODE=off PATH=%s %s -d memory_limit=16M %s --path=%s system:backup --create --type=db --output=%s --no-ansi 2>&1',
             escapeshellarg($path),
             escapeshellarg(PHP_BINARY),
             escapeshellarg($runner),

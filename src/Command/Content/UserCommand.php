@@ -1361,14 +1361,7 @@ HELP
             return false;
         }
 
-        $assoc = [];
-        foreach ($row as $key => $value) {
-            if (is_string($key)) {
-                $assoc[$key] = $value;
-            }
-        }
-
-        return $assoc;
+        return array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY);
     }
 
     /**

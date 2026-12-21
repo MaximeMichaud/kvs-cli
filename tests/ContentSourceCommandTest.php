@@ -105,6 +105,20 @@ class ContentSourceCommandTest extends TestCase
         }
     }
 
+    public function testShowResolvesSourceByDirectoryOrTitleAndReportsMissingRows(): void
+    {
+        foreach (['alpha-source', 'Alpha Source'] as $identifier) {
+            $status = $this->sourceTester->execute(['action' => 'show', 'id' => $identifier]);
+            $this->assertSame(Command::SUCCESS, $status, $this->sourceTester->getDisplay());
+            $this->assertStringContainsString('Alpha Source', $this->sourceTester->getDisplay());
+            $this->assertStringContainsString('Alpha desc', $this->sourceTester->getDisplay());
+        }
+
+        $status = $this->sourceTester->execute(['action' => 'show', 'id' => 'missing-source']);
+        $this->assertSame(Command::FAILURE, $status);
+        $this->assertStringContainsString('Content source not found: missing-source', $this->sourceTester->getDisplay());
+    }
+
     public function testListSupportsAdminFiltersAndComputedFields(): void
     {
         $exitCode = $this->sourceTester->execute([

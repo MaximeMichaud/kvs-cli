@@ -634,10 +634,7 @@ HELP
                 continue;
             }
 
-            while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
-                if (!is_array($row)) {
-                    continue;
-                }
+            while (is_array($row = $stmt->fetch(\PDO::FETCH_ASSOC))) {
                 $groupId = $row['server_group_id'] ?? null;
                 $count = $row['content_count'] ?? null;
                 if (!is_numeric($groupId) || !is_numeric($count)) {
@@ -2063,12 +2060,7 @@ HELP
             return null;
         }
 
-        $normalizedServer = [];
-        foreach ($server as $key => $value) {
-            $normalizedServer[(string) $key] = $value;
-        }
-
-        return $normalizedServer;
+        return array_filter($server, 'is_string', ARRAY_FILTER_USE_KEY);
     }
 
     /**

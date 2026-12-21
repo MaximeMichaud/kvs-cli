@@ -108,6 +108,21 @@ class DockerDetectorTest extends TestCase
         );
     }
 
+    public function testMapHostPathToContainerReturnsNullOutsideMounts(): void
+    {
+        $detector = new class extends DockerDetector {
+            protected function getContainerMounts(string $containerName): array
+            {
+                return [['source' => '/srv/media', 'destination' => '/data']];
+            }
+        };
+        $this->setPrivateProperty($detector, 'detected', true);
+        $this->setPrivateProperty($detector, 'runningContainers', ['php' => true]);
+        $this->setPrivateProperty($detector, 'containerNames', ['php' => 'test-php']);
+
+        $this->assertNull($detector->mapHostPathToContainer('/srv/media-archive/clip'));
+    }
+
     public function testGetSummaryStructure(): void
     {
         $detector = $this->createPartialMock(DockerDetector::class, ['isDockerAvailable', 'isCurrentProcessInContainer']);

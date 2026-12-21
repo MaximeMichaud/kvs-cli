@@ -237,7 +237,7 @@ class DockerDetector
             }
         }
 
-        if ($bestSource === null || $bestDestination === null) {
+        if ($bestSource === null) {
             return null;
         }
 

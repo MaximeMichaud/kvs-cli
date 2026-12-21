@@ -276,6 +276,20 @@ class QueueTaskActionsTest extends TestCase
         $this->assertSame(130, $this->tester->getStatusCode());
         $this->assertSame('interrupted', $result['outcome']);
         $this->assertSame($before, $this->activeTask());
+
+        $this->command->onSleep = null;
+        $result = $this->runAction('wait', ['--timeout' => '0']);
+        $this->assertSame(124, $this->tester->getStatusCode());
+        $this->assertSame('timeout', $result['outcome']);
+    }
+
+    public function testWaitRestoresSignalHandlingWhenPollingFails(): void
+    {
+        $this->db->exec('DROP TABLE ' . self::PREFIX . 'background_tasks');
+        $result = $this->runAction('wait');
+        $this->assertSame(1, $this->tester->getStatusCode());
+        $this->assertSame('error', $result['outcome']);
+        $this->assertSame(143, $this->command->handleSignal(15));
     }
 
     /** @return iterable<string, array<string, string|bool>> */

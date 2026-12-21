@@ -564,11 +564,7 @@ HELP
             throw new \RuntimeException('Failed to query existing tags');
         }
 
-        while (($tag = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
-            if (!is_array($tag)) {
-                continue;
-            }
-
+        while (is_array($tag = $stmt->fetch(\PDO::FETCH_ASSOC))) {
             $tagId = is_scalar($tag['tag_id'] ?? null) ? (string) $tag['tag_id'] : '';
             $existingTag = is_scalar($tag['tag'] ?? null) ? (string) $tag['tag'] : '';
             if (mb_strtolower(trim($existingTag)) === $normalizedTagName) {
