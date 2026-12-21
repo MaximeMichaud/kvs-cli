@@ -1,119 +1,64 @@
 name: Auto-merge dependency updates
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 permissions:
+  actions: read
+  checks: read
   contents: write
   pull-requests: write
-  checks: read
   statuses: read
 
-concurrency:
-  group: auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+concurrency: auto-merge-${{ github.event.workflow_run.head_sha }}
 
 jobs:
   auto-merge:
     name: Auto-merge bot PRs
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'renovate/')
     runs-on: ubuntu-latest
-    if: github.event.pull_request.user.login == 'renovate[bot]'
-
     steps:
-      - name: Wait for CI checks
+      # Never check out PR code or download artifacts with this token.
+      - name: Merge the exact Renovate revision that passed CI
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          REQUIRED_CHECKS='[
-            "PHP 8.1 - highest",
-            "PHP 8.1 - lowest",
-            "PHP 8.2 - highest",
-            "PHP 8.3 - highest",
-            "PHP 8.4 - highest",
-            "PHP 8.5 - highest",
-            "Lint & Static Analysis",
-            "Build PHAR"
-          ]'
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" |
+            jq -r --arg repo "$REPO" --arg sha "$SHA" '
+              .[] | select(.state == "open" and .draft == false and
+                .user.login == "renovate[bot]" and .base.ref == "main" and
+                .head.repo.full_name == $repo and .head.sha == $sha and
+                (.head.ref | startswith("renovate/"))) | .number')
+          [[ "$pr" =~ ^[0-9]+$ ]] || exit 0
 
-          for ((attempt = 0; attempt < 90; attempt++)); do
-            CHECKS=$(gh pr checks "${{ github.event.pull_request.number }}" \
-              --repo "${{ github.repository }}" \
-              --json name,bucket,workflow 2>/tmp/pr-checks.err || true)
+          # A successful workflow can include skipped jobs. Require every gate.
+          gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" |
+            jq -e '
+              ["PHP 8.1 - highest", "PHP 8.1 - lowest", "PHP 8.2 - highest",
+                "PHP 8.3 - highest", "PHP 8.4 - highest", "PHP 8.5 - highest",
+                "Lint & Static Analysis", "MariaDB integration",
+                "Shell compatibility", "Build PHAR"] as $required |
+              $required - [.jobs[] | select(.conclusion == "success") | .name] == []
+            ' >/dev/null
 
-            if [ -z "$CHECKS" ]; then
-              cat /tmp/pr-checks.err
-              sleep 10
-              continue
-            fi
-
-            echo "$CHECKS" | jq -r '
-              .[]
-              | select(.workflow != "Auto-merge dependency updates")
-              | "\(.bucket)\t\(.name)\t\(.workflow)"
-            '
-
-            MISSING=$(
-              echo "$CHECKS" \
-                | jq --argjson required "$REQUIRED_CHECKS" -r '
-                  [
-                    $required[] as $name
-                    | select(any(.[]; .name == $name) | not)
-                  ] | .[]
-                '
-            )
-            FAILED=$(
-              echo "$CHECKS" \
-                | jq --argjson required "$REQUIRED_CHECKS" -r '
-                  .[]
-                  | select(.name as $name | $required | index($name))
-                  | select(
-                    .bucket == "fail"
-                    or .bucket == "cancel"
-                    or .bucket == "skipping"
-                  )
-                  | "\(.bucket) \(.name)"
-                '
-            )
-            PENDING=$(
-              echo "$CHECKS" \
-                | jq --argjson required "$REQUIRED_CHECKS" -r '
-                  .[]
-                  | select(.name as $name | $required | index($name))
-                  | select(.bucket != "pass")
-                  | "\(.bucket) \(.name)"
-                '
-            )
-
-            if [ -n "$FAILED" ]; then
-              echo "CI check failed:"
-              echo "$FAILED"
-              exit 1
-            fi
-
-            if [ -n "$MISSING" ] || [ -n "$PENDING" ]; then
-              if [ -n "$MISSING" ]; then
-                echo "Waiting for required checks to appear:"
-                echo "$MISSING"
-              fi
-              if [ -n "$PENDING" ]; then
-                echo "Waiting for required checks to pass:"
-                echo "$PENDING"
-              fi
-              sleep 10
-              continue
-            fi
-
-            echo "All required CI checks passed"
-            exit 0
-          done
-          echo "Timeout waiting for checks"
-          exit 1
-
-      - name: Merge dependency update
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh pr merge "${{ github.event.pull_request.number }}" \
-            --repo "${{ github.repository }}" \
-            --squash
+          # Keep additional checks, including Codecov, blocking on the same SHA.
+          gh pr view "$pr" --repo "$REPO" --json headRefOid,statusCheckRollup |
+            jq -e --arg sha "$SHA" '
+              .headRefOid == $sha and
+              all(.statusCheckRollup[];
+                if .__typename == "StatusContext" then .state == "SUCCESS"
+                else .conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED"
+                end)
+            ' >/dev/null
+          gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f sha="$SHA" -f merge_method=squash
