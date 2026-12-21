@@ -312,12 +312,11 @@ HELP
             return self::FAILURE;
         }
 
-        $this->waiting = true;
-        $this->waitSignal = null;
         $started = $this->waitClock();
         $missingSince = null;
         $lastTask = [];
         $isHistory = false;
+        $this->waiting = true;
         try {
             while (true) {
                 if ($this->waitSignal !== null) {
@@ -364,6 +363,7 @@ HELP
             ], self::FAILURE);
         } finally {
             $this->waiting = false;
+            $this->waitSignal = null;
         }
     }
 

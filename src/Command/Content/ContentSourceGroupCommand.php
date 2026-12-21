@@ -968,14 +968,7 @@ HELP
             return null;
         }
 
-        $result = [];
-        foreach ($row as $key => $value) {
-            if (is_string($key)) {
-                $result[$key] = $value;
-            }
-        }
-
-        return $result;
+        return array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY);
     }
 
     private function getSortBy(InputInterface $input): ?string

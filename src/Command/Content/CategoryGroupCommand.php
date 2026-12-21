@@ -816,14 +816,7 @@ HELP
             return null;
         }
 
-        $group = [];
-        foreach ($row as $key => $value) {
-            if (is_string($key)) {
-                $group[$key] = $value;
-            }
-        }
-
-        return $group;
+        return array_filter($row, 'is_string', ARRAY_FILTER_USE_KEY);
     }
 
     /**
